@@ -176,12 +176,20 @@ Each secret is stored with its value on the first line, followed by metadata and
 
 ```
 the-secret-value
----
 _ss_label: My Secret
 _ss_created: 2024-01-15T10:30:00Z
 _ss_modified: 2024-01-15T10:30:00Z
+_ss_content_type: text/plain
 username: user@example.com
 ```
+
+A value that is not valid UTF-8 or holds a control character, such as a newline, is stored base64, marked by
+`_ss_encoding: base64`, so it comes back whole and cannot add metadata lines. A plain value is stored as is. An entry
+made with the gopass CLI is read the same way: its value is its first line, and the lines after it are never part of
+the secret.
+
+A label or attribute that holds a control character, or an attribute key that holds `: ` or starts or ends with white
+space, is refused, since it would read back as other lines or another key.
 
 ## Troubleshooting
 
