@@ -2,11 +2,16 @@ package store
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/gopasspw/gopass/pkg/gopass"
@@ -20,9 +25,12 @@ const (
 	createdKey      = "_ss_created"
 	modifiedKey     = "_ss_modified"
 	contentTypeKey  = "_ss_content_type"
+	encodingKey     = "_ss_encoding"
 	collLabelKey    = "_ss_coll_label"
 	collCreatedKey  = "_ss_coll_created"
 	collModifiedKey = "_ss_coll_modified"
+
+	base64Encoding = "base64"
 )
 
 // GopassStore implements Store using the gopass Go API
@@ -128,9 +136,83 @@ func (s *GopassStore) invalidateMetaPrefix(prefix string) {
 	s.cacheMu.Unlock()
 }
 
-// applyItemMeta fills an ItemData's metadata fields from a cached metadata map.
-// It never touches ItemData.Secret.
-func applyItemMeta(item *ItemData, meta map[string]string) {
+// Returns the gopass entry that stores the item. A value that is not valid UTF-8 or holds a control character is
+// stored base64 (README, How It Works). Attribute keys with the _ss_ prefix are left out, as itemFromMeta ignores them.
+// Errors when a line fails checkEntryLine.
+func newItemSecret(item *ItemData) (gopass.Secret, error) {
+	type entryLine struct{ key, value string }
+	sec := secrets.New()
+	value, encoded := encodeValue(item.Secret)
+	sec.SetPassword(value)
+	lines := []entryLine{
+		{labelKey, item.Label},
+		{createdKey, item.Created.Format(time.RFC3339)},
+		{modifiedKey, item.Modified.Format(time.RFC3339)},
+		{contentTypeKey, item.ContentType},
+	}
+	if encoded {
+		lines = append(lines, entryLine{encodingKey, base64Encoding})
+	}
+	for _, k := range slices.Sorted(maps.Keys(item.Attributes)) {
+		if !strings.HasPrefix(k, metaPrefix) {
+			lines = append(lines, entryLine{k, item.Attributes[k]})
+		}
+	}
+	for _, l := range lines {
+		if err := checkEntryLine(l.key, l.value); err != nil {
+			return nil, err
+		}
+		if err := sec.Set(l.key, l.value); err != nil {
+			return nil, fmt.Errorf("set %s: %w", l.key, err)
+		}
+	}
+	return sec, nil
+}
+
+// Returns the first line of an entry that stores the given value, and whether that line is the value encoded
+// base64.
+func encodeValue(b []byte) (line string, encoded bool) {
+	if utf8.Valid(b) && !hasControl(string(b)) {
+		return string(b), false
+	}
+	return base64.StdEncoding.EncodeToString(b), true
+}
+
+// Errors when the key or the value holds a control character, or when the key holds ": " or starts or ends with white
+// space (README, How It Works).
+func checkEntryLine(key, value string) error {
+	if hasControl(key) || strings.Contains(key, ": ") || key != strings.TrimSpace(key) {
+		return fmt.Errorf("attribute key %q holds a control character, \": \" or surrounding spaces", key)
+	}
+	if hasControl(value) {
+		return fmt.Errorf("%s value %q holds a control character", key, value)
+	}
+	return nil
+}
+
+func hasControl(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }
+
+// Returns the value stored in the entry, as newItemSecret wrote it. Errors when the entry names an encoding it cannot
+// decode.
+func itemValue(sec gopass.Secret) ([]byte, error) {
+	encoding, ok := sec.Get(encodingKey)
+	switch {
+	case !ok:
+		return []byte(sec.Password()), nil
+	case encoding == base64Encoding:
+		return base64.StdEncoding.DecodeString(sec.Password())
+	default:
+		return nil, fmt.Errorf("unknown %s %q", encodingKey, encoding)
+	}
+}
+
+// The result carries no Secret.
+func itemFromMeta(id string, meta map[string]string) *ItemData {
+	item := &ItemData{
+		ID:          id,
+		ContentType: "text/plain",
+		Attributes:  make(map[string]string),
+	}
 	for key, val := range meta {
 		switch key {
 		case labelKey:
@@ -152,6 +234,7 @@ func applyItemMeta(item *ItemData, meta map[string]string) {
 			}
 		}
 	}
+	return item
 }
 
 // Collections returns all collection names
@@ -354,18 +437,17 @@ func (s *GopassStore) GetItem(ctx context.Context, collection, id string) (*Item
 		return nil, fmt.Errorf("item not found: %s/%s", collection, id)
 	}
 
+	value, err := itemValue(sec)
+	if err != nil {
+		return nil, fmt.Errorf("item %s/%s: %w", collection, id, err)
+	}
+
 	// Refresh the metadata cache opportunistically since we just decrypted.
 	meta := metaFromSecret(sec)
 	s.putMeta(itemPath, meta)
 
-	item := &ItemData{
-		ID:          id,
-		Secret:      []byte(sec.Password()),
-		ContentType: "text/plain",
-		Attributes:  make(map[string]string),
-	}
-	applyItemMeta(item, meta)
-
+	item := itemFromMeta(id, meta)
+	item.Secret = value
 	return item, nil
 }
 
@@ -398,37 +480,9 @@ func (s *GopassStore) CreateItem(ctx context.Context, collection string, item *I
 		item.ContentType = "text/plain"
 	}
 
-	sec := secrets.New()
-	sec.SetPassword(string(item.Secret))
-	for _, kv := range []struct{ k, v string }{
-		{labelKey, item.Label},
-		{createdKey, item.Created.Format(time.RFC3339)},
-		{modifiedKey, item.Modified.Format(time.RFC3339)},
-		{contentTypeKey, item.ContentType},
-	} {
-		if err := sec.Set(kv.k, kv.v); err != nil {
-			return "", fmt.Errorf("set %s: %w", kv.k, err)
-		}
-	}
-
-	// Add user attributes (sorted for consistency)
-	keys := make([]string, 0, len(item.Attributes))
-	for k := range item.Attributes {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if err := sec.Set(k, item.Attributes[k]); err != nil {
-			return "", fmt.Errorf("set attr %s: %w", k, err)
-		}
-	}
-
-	itemPath := s.mapper.ItemPath(collection, item.ID)
-	if err := s.store.Set(ctx, itemPath, sec); err != nil {
+	if err := s.putItem(ctx, collection, item); err != nil {
 		return "", err
 	}
-	s.invalidateMeta(itemPath)
-
 	return item.ID, nil
 }
 
@@ -448,32 +502,15 @@ func (s *GopassStore) UpdateItem(ctx context.Context, collection, id string, ite
 		item.ContentType = existing.ContentType
 	}
 
-	sec := secrets.New()
-	sec.SetPassword(string(item.Secret))
-	for _, kv := range []struct{ k, v string }{
-		{labelKey, item.Label},
-		{createdKey, item.Created.Format(time.RFC3339)},
-		{modifiedKey, item.Modified.Format(time.RFC3339)},
-		{contentTypeKey, item.ContentType},
-	} {
-		if err := sec.Set(kv.k, kv.v); err != nil {
-			return fmt.Errorf("set %s: %w", kv.k, err)
-		}
-	}
+	return s.putItem(ctx, collection, item)
+}
 
-	// Add user attributes (sorted for consistency)
-	keys := make([]string, 0, len(item.Attributes))
-	for k := range item.Attributes {
-		keys = append(keys, k)
+func (s *GopassStore) putItem(ctx context.Context, collection string, item *ItemData) error {
+	sec, err := newItemSecret(item)
+	if err != nil {
+		return err
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if err := sec.Set(k, item.Attributes[k]); err != nil {
-			return fmt.Errorf("set attr %s: %w", k, err)
-		}
-	}
-
-	itemPath := s.mapper.ItemPath(collection, id)
+	itemPath := s.mapper.ItemPath(collection, item.ID)
 	if err := s.store.Set(ctx, itemPath, sec); err != nil {
 		return err
 	}
@@ -508,12 +545,7 @@ func (s *GopassStore) SearchItems(ctx context.Context, collection string, attrib
 			continue
 		}
 
-		item := &ItemData{
-			ID:          id,
-			ContentType: "text/plain",
-			Attributes:  make(map[string]string),
-		}
-		applyItemMeta(item, meta)
+		item := itemFromMeta(id, meta)
 
 		if matchesAttributes(item, attributes) {
 			results = append(results, item)

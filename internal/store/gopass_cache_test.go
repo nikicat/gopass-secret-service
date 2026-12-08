@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
@@ -56,15 +57,8 @@ func (f *fakeGopassStore) Get(ctx context.Context, name, revision string) (gopas
 }
 
 func (f *fakeGopassStore) Set(ctx context.Context, name string, b gopass.Byter) error {
-	// GopassStore always passes a *secrets.AKV, which is also a gopass.Secret,
-	// so we can store it verbatim and serve its metadata back on Get.
-	if sec, ok := b.(gopass.Secret); ok {
-		f.data[name] = sec
-		return nil
-	}
-	sec := secrets.New()
-	sec.SetPassword(string(b.Bytes()))
-	f.data[name] = sec
+	// Stored as text and parsed back, as gopass does, so Get returns what a real store would.
+	f.data[name] = secrets.ParseAKV(b.Bytes())
 	return nil
 }
 
@@ -310,5 +304,93 @@ func assertCacheHasNoSecret(t *testing.T, s *GopassStore, secret string) {
 				t.Fatalf("secret value leaked into metadata cache at %s[%q] = %q", path, k, v)
 			}
 		}
+	}
+}
+
+// Any value comes back exactly as stored, and leaves the item's metadata alone.
+func TestItemValueRoundTrips(t *testing.T) {
+	ctx := context.Background()
+	s := newTestGopassStore(newFakeGopassStore())
+	for name, tc := range map[string]struct {
+		value string
+		attrs map[string]string
+	}{
+		"one line":      {"hunter2", nil},
+		"pem":           {"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", nil},
+		"key: value":    {"x\n_ss_label: forged\nservice: forged\n", nil},
+		"binary":        {"\x00\xff\xfe\n", nil},
+		"empty":         {"", nil},
+		"reserved attr": {"hunter2", map[string]string{encodingKey: base64Encoding}},
+	} {
+		value := tc.value
+		attrs := map[string]string{"service": "proxy"}
+		maps.Copy(attrs, tc.attrs)
+		t.Run(name, func(t *testing.T) {
+			id, err := s.CreateItem(ctx, "default", &ItemData{Label: "l", Secret: []byte(value), Attributes: attrs})
+			if err != nil {
+				t.Fatalf("CreateItem: %v", err)
+			}
+			check := func(step string) {
+				t.Helper()
+				item, err := s.GetItem(ctx, "default", id)
+				if err != nil {
+					t.Fatalf("%s: GetItem: %v", step, err)
+				}
+				if string(item.Secret) != value || item.Label != "l" || item.Attributes["service"] != "proxy" ||
+					len(item.Attributes) != 1 {
+					t.Fatalf("%s: got secret %q, label %q, attributes %v", step, item.Secret, item.Label, item.Attributes)
+				}
+			}
+			check("create")
+			if err := s.UpdateItem(ctx, "default", id, &ItemData{Label: "l", Secret: []byte(value), Attributes: attrs}); err != nil {
+				t.Fatalf("UpdateItem: %v", err)
+			}
+			check("update")
+		})
+	}
+}
+
+// A label or attribute that would add lines to the entry is refused, on create and on update.
+func TestItemFieldsRejected(t *testing.T) {
+	ctx := context.Background()
+	s := newTestGopassStore(newFakeGopassStore())
+	id, err := s.CreateItem(ctx, "default", &ItemData{Label: "l", Secret: []byte("v"), Attributes: map[string]string{"service": "proxy"}})
+	if err != nil {
+		t.Fatalf("CreateItem: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		label string
+		attrs map[string]string
+	}{
+		"label newline":    {"x\n_ss_encoding: base64", nil},
+		"attr value CR":    {"l", map[string]string{"service": "x\r_ss_encoding: base64"}},
+		"attr key newline": {"l", map[string]string{"x\n_ss_encoding": "base64"}},
+		"attr key colon":   {"l", map[string]string{"a: b": "c"}},
+		"attr key spaces":  {"l", map[string]string{" _ss_encoding": "base64"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			item := func() *ItemData { return &ItemData{Label: tc.label, Secret: []byte("v"), Attributes: tc.attrs} }
+			if _, err := s.CreateItem(ctx, "default", item()); err == nil {
+				t.Fatal("CreateItem: want error")
+			}
+			if err := s.UpdateItem(ctx, "default", id, item()); err == nil {
+				t.Fatal("UpdateItem: want error")
+			}
+		})
+	}
+}
+
+// An entry made with the gopass CLI keeps its first line as the value.
+func TestItemValueFromGopassCLI(t *testing.T) {
+	fake := newFakeGopassStore()
+	s := newTestGopassStore(fake)
+	path := s.mapper.ItemPath("default", "cli")
+	fake.data[path] = secrets.ParseAKV([]byte("hunter2\nurl: example.org\nsome notes\n"))
+	item, err := s.GetItem(context.Background(), "default", "cli")
+	if err != nil {
+		t.Fatalf("GetItem: %v", err)
+	}
+	if string(item.Secret) != "hunter2" {
+		t.Fatalf("got %q, want hunter2", item.Secret)
 	}
 }
