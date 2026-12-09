@@ -11,3 +11,7 @@ Where: internal/service/collection.go:217-225, internal/service/collection.go:22
 
 ## Next
 Collection records the alias paths it is exported at, and Unexport unexports each of them.
+
+## Related
+- T7xr6d: ExportAtPath, which makes the alias exports.
+- Tnglil: unexport.

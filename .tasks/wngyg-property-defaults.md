@@ -11,3 +11,6 @@ Where: internal/service/collection.go:52-114, internal/service/item.go:43-116. F
 
 ## Next
 GetAll builds the map once, and Get indexes it
+
+## Related
+- Tkcb6v: the same property handlers' comments.

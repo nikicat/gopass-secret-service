@@ -11,3 +11,6 @@ Where: internal/service/session.go:114-129, internal/service/prompt.go:112-128. 
 
 ## Next
 Each becomes "take := slices.Collect(maps.Values(m.x)); clear(m.x)" under the lock, then a loop over take. Or use a small generic drain helper if more managers appear.
+
+## Related
+- T03iur: the unguarded write at the end of PromptManager.CloseAll.

@@ -11,3 +11,6 @@ Where: internal/service/collection.go:18-24, internal/service/collection.go:41-4
 
 ## Next
 the fact lives once on collectionPropsHandler in two lines; the other sites drop it or point there
+
+## Related
+- Twngyg: the same property handlers' Get and GetAll.

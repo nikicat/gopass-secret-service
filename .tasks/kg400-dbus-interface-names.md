@@ -11,3 +11,7 @@ Where: internal/service/session.go:82, internal/service/session.go:157, internal
 
 ## Next
 Add IntrospectableInterface and PropertiesInterface to internal/dbus/types.go, next to SessionInterface and the other names, and use them at every site.
+
+## Related
+- Tnglil: exportObject takes the interface names.
+- Tbjfh3 removes the names from the XML.

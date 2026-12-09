@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [store]
+tags: [store, unsmell]
 ---
 # The default content type "text/plain" is spelled in five places
 

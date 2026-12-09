@@ -11,3 +11,7 @@ Where: internal/service/collection.go:160-207, internal/service/item.go:158-192.
 
 ## Next
 build the XML from introspect.Node with introspect.Methods(v) and prop.IntrospectData
+
+## Related
+- T7xr6d: one copy of the XML, if this one is not done first.
+- Tkcb6v: the comments beside the XML.

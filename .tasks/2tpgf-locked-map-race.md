@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [bug, store]
+tags: [bug, store, unsmell]
 ---
 # GopassStore.locked is a map with no lock
 

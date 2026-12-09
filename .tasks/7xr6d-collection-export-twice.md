@@ -11,3 +11,8 @@ Where: internal/service/collection.go:141-214, internal/service/collection.go:22
 
 ## Next
 Export becomes ExportAtPath(c.path) followed by c.svc.items.ExportAllItems(c.name). The XML becomes one package-level const, and ExportAtPath ends with return export(…) instead of if err … return err; return nil.
+
+## Related
+- Tbjfh3 builds the introspection XML instead of a const.
+- Tnglil: the shared exportObject.
+- Ttqd12: ExportAtPath's alias paths.

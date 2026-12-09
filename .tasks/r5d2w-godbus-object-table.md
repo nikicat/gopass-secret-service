@@ -12,3 +12,6 @@ Fixed in nikicat/dbus `fix/object-table-races` (b3713a7), upstream PR https://gi
 
 ## Decisions
 - Fix godbus itself rather than lock around exports in this repo (2026-11-10). The lock-around-exports version is in `.git/unsmell/20261110-145218/fixes/exportmu-wrapper.patch`; it cannot cover introspection, which runs on godbus's dispatch goroutine.
+
+## Related
+- Tnglil's exportObject takes no lock, because of this fix.

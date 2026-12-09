@@ -11,3 +11,6 @@ Where: internal/service/prompt.go:127. Found by the /unsmell run of 2026-11-10 (
 
 ## Next
 Delete prompt.go:127.
+
+## Related
+- T97bg1 rewrites the same CloseAll; whichever lands first does this.

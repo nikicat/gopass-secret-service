@@ -11,3 +11,6 @@ Where: internal/service/session.go:149-185. Found by the /unsmell run of 2026-11
 
 ## Next
 Add one release() that holds the shared body and is called with s.mu held. close() is release() and then onClose. closeWithoutCallback locks and calls release().
+
+## Related
+- Tnglil: the two unexport lines become one unexport call.
