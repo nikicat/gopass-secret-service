@@ -93,6 +93,11 @@ jobs:
           go mod tidy
           git diff --exit-code go.mod go.sum
 
+      # go install pkg@version refuses modules with replace directives;
+      # replaces belong in go.work, which only applies to builds in this repo.
+      - name: Check go.mod has no replace directives
+        run: go mod edit -json | jq -e '.Replace == null'
+
   integration:
     name: Integration Tests
     runs-on: ubuntu-latest
