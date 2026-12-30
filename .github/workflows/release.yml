@@ -31,11 +31,11 @@ jobs:
           VERSION=${{ steps.version.outputs.VERSION }}
 
           # Linux amd64
-          GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X main.version=${VERSION}" \
+          GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X main.Version=${VERSION}" \
             -o dist/gopass-secret-linux-amd64 ./cmd/gopass-secret
 
           # Linux arm64
-          GOOS=linux GOARCH=arm64 go build -ldflags="-s -w -X main.version=${VERSION}" \
+          GOOS=linux GOARCH=arm64 go build -ldflags="-s -w -X main.Version=${VERSION}" \
             -o dist/gopass-secret-linux-arm64 ./cmd/gopass-secret
 
       - name: Create checksums
