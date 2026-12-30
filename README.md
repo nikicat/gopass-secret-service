@@ -110,6 +110,14 @@ curl -Lo ~/.local/bin/gopass-secret \
 chmod +x ~/.local/bin/gopass-secret
 ```
 
+### Arch Linux
+
+From the [AUR](https://aur.archlinux.org/packages/gopass-secret-service), updated within about a day of each release by [aur-updater](https://github.com/nikicat/aur-updater):
+
+```bash
+yay -S gopass-secret-service   # or any other AUR helper
+```
+
 ### With Go
 
 ```bash
